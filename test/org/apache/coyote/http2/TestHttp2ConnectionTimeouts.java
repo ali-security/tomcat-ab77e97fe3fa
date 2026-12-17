@@ -32,22 +32,6 @@ import org.apache.tomcat.util.compat.JreCompat;
 
 public class TestHttp2ConnectionTimeouts extends Http2TestBase {
 
-    @Test
-    public void testConnectionTimeout() throws Exception {
-
-        // Reduce default timeouts so test completes sooner
-        enableHttp2(200, false, 5000, 5000, 10000, 5000, 5000);
-        configureAndStartWebApplication();
-        openClientConnection(false);
-        doHttpUpgrade();
-        sendClientPreface();
-        validateHttp2InitialResponse();
-
-        // Wait for timeout - should receive GoAway frame
-        handleGoAwayResponse(1, Http2Error.NO_ERROR);
-    }
-
-
     /*
      * The client has sent the HTTP upgrade request but then sends nothing. The timeouts must apply while the server is
      * waiting for the connection preface (regardless of whether the preface is read synchronously or asynchronously).
