@@ -18,6 +18,8 @@ package org.apache.coyote.http2;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.junit.Assert;
 import org.junit.Test;
@@ -236,5 +238,63 @@ public class TestHttp2UpgradeHandler extends Http2TestBase {
             headersPayload.clear();
             dataFramePayload.clear();
         }
+    }
+
+
+    @Test
+    public void testActiveConnectionCountAfterHeaderLimitStreamReset() throws Exception {
+
+        // Only one concurrent stream is permitted
+        enableHttp2(1);
+        // Low header count limit so the requests below trigger stream resets
+        http2Protocol.setMaxHeaderCount(10);
+
+        configureAndStartWebApplication();
+        openClientConnection();
+        doHttpUpgrade();
+        sendClientPreface();
+        validateHttp2InitialResponse(1);
+
+        // Requests with more headers than permitted. Each stream is reset
+        // while the headers are being processed.
+        byte[] frameHeader = new byte[9];
+        ByteBuffer headersPayload = ByteBuffer.allocate(1024);
+        for (int streamId = 3; streamId < 8; streamId += 2) {
+            List<Header> headers = new ArrayList<>();
+            headers.add(new Header(":method", "GET"));
+            headers.add(new Header(":scheme", "http"));
+            headers.add(new Header(":path", "/simple"));
+            headers.add(new Header(":authority", "localhost:" + getPort()));
+            for (int i = 0; i < 20; i++) {
+                headers.add(new Header("x-tomcattest" + i, "value" + i));
+            }
+            buildGetRequest(frameHeader, headersPayload, null, headers, streamId);
+            writeFrame(frameHeader, headersPayload);
+
+            parser.readFrame();
+            Assert.assertEquals(streamId + "-RST-[11]\n", output.getTrace());
+            output.clearTrace();
+            headersPayload.clear();
+        }
+
+        // There are no active streams. If the reset streams were mis-counted,
+        // the active stream count would be negative and the concurrent stream
+        // limit would no longer be enforced.
+        sendLargeGetRequest(9);
+        sendSimpleGetRequest(11);
+
+        // Default connection window size is 64k-1.
+        // Initial request will have used 8k leaving 56k-1.
+        // Expecting
+        // 1 * headers
+        // 56k-1 of body (7 * ~8k)
+        // 1 * error
+        // for a total of 9 frames (could be in any order)
+        for (int i = 0; i < 9; i++) {
+            parser.readFrame();
+        }
+
+        Assert.assertTrue(output.getTrace(),
+                output.getTrace().contains("11-RST-[" + Http2Error.REFUSED_STREAM.getCode() + "]"));
     }
 }
