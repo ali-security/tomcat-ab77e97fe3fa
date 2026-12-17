@@ -30,7 +30,9 @@ import org.junit.Assert;
 import org.junit.Test;
 
 import org.apache.catalina.Context;
+import org.apache.catalina.Session;
 import org.apache.catalina.Valve;
+import org.apache.catalina.session.StandardSession;
 import org.apache.catalina.startup.SimpleHttpClient;
 import org.apache.catalina.startup.TesterMapRealm;
 import org.apache.catalina.startup.TesterServlet;
@@ -96,6 +98,34 @@ public class TestFormAuthenticator extends TomcatBaseTest {
     private static final long TIMEOUT_DELAY_MSECS = ((SHORT_SESSION_TIMEOUT_SECS + 10) * 1000);
 
     private FormAuthClient client;
+
+    /*
+     * CVE-2023-41080: the URL that FORM authentication redirects to after a
+     * successful login must never be a protocol relative URL.
+     */
+    @Test
+    public void testSavedRequestURLNotProtocolRelative() {
+        FormAuthenticator authenticator = new FormAuthenticator();
+        Session session = new StandardSession(null);
+        SavedRequest saved = new SavedRequest();
+        session.setNote(Constants.FORM_REQUEST_NOTE, saved);
+
+        saved.setRequestURI("//evil.example/path");
+        saved.setQueryString("a=b");
+        Assert.assertEquals("/evil.example/path?a=b",
+                authenticator.savedRequestURL(session));
+
+        saved.setQueryString(null);
+        saved.setRequestURI("///evil.example");
+        Assert.assertEquals("/evil.example", authenticator.savedRequestURL(session));
+
+        saved.setRequestURI("/\\evil.example");
+        Assert.assertEquals("/evil.example", authenticator.savedRequestURL(session));
+
+        saved.setRequestURI("/context/page");
+        Assert.assertEquals("/context/page", authenticator.savedRequestURL(session));
+    }
+
 
     // first, a set of tests where the server uses a cookie to carry
     // the current session ID during and after authentication, and
