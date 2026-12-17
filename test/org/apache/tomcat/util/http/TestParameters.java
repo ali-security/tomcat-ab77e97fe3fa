@@ -315,4 +315,27 @@ public class TestParameters {
             }
         }
     }
+
+    @Test
+    public void testParameterCountStaysAtLimitAfterRejection() {
+        Parameters p = new Parameters();
+        p.setLimit(2);
+
+        p.addParameter("foo1", "value1");
+        p.addParameter("foo2", "value2");
+        Assert.assertEquals(2, p.size());
+
+        for (int i = 0; i < 3; i++) {
+            try {
+                p.addParameter("foo" + (i + 3), "value");
+                Assert.fail("Expected IllegalStateException");
+            } catch (IllegalStateException expected) {
+                // Expected
+            }
+            // Rejected parameters must not be counted, otherwise the
+            // remaining budget (e.g. maxParameterCount - size()) for
+            // multipart parts goes negative and becomes unlimited
+            Assert.assertEquals(2, p.size());
+        }
+    }
 }
